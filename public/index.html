@@ -1,0 +1,154 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GESTIO PRO</title><meta name="theme-color" content="#0b2447"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg">
+<style>
+:root{--b:#0b2447;--b2:#19376d;--g:#16a34a;--g2:#22c55e;--bg:#f3f6fb;--t:#1e293b;--m:#64748b;--r:#dc2626}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--t);font-size:15px}
+header{background:var(--b);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:5}
+header b{font-size:18px}header b span{color:var(--g2)}nav{display:flex;gap:4px;overflow-x:auto;background:var(--b2);padding:6px}
+nav a{color:#cbd5e1;text-decoration:none;padding:8px 12px;border-radius:8px;white-space:nowrap;font-size:14px}nav a.on{background:var(--g);color:#fff}
+main{max-width:1000px;margin:0 auto;padding:14px}h2{margin:6px 0 12px;color:var(--b)}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0001}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.kpi{background:#fff;border-radius:12px;padding:12px;border-left:4px solid var(--g)}.kpi small{color:var(--m);display:block}.kpi b{font-size:20px;color:var(--b)}
+input,select,textarea,button{font:inherit;padding:10px;border:1px solid #cbd5e1;border-radius:8px;width:100%;margin:3px 0}
+button{background:var(--g);color:#fff;border:0;cursor:pointer;font-weight:600;width:auto}button.sec{background:var(--b2)}button.red{background:var(--r)}button.sm{padding:6px 10px;font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:120px}.row>button{flex:0 0 auto}
+table{width:100%;border-collapse:collapse}td,th{padding:8px 6px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:middle}th{color:var(--m);font-size:13px}.tw{overflow-x:auto}
+.tag{padding:2px 8px;border-radius:99px;font-size:12px;background:#dcfce7;color:#166534}.tag.w{background:#fee2e2;color:#991b1b}.tag.o{background:#fef3c7;color:#92400e}
+.auth{max-width:380px;margin:8vh auto;padding:14px}.err{background:#fee2e2;color:#991b1b;padding:10px;border-radius:8px;margin:8px 0}.ok{background:#dcfce7;color:#166534;padding:10px;border-radius:8px;margin:8px 0}
+.banner{background:#fef3c7;color:#92400e;padding:8px 14px;text-align:center}.off{background:#fee2e2;color:#991b1b}
+.pimg{width:40px;height:40px;object-fit:cover;border-radius:6px;background:#e2e8f0}.pos{display:grid;grid-template-columns:1fr;gap:12px}@media(min-width:800px){.pos{grid-template-columns:3fr 2fr}}
+.prod{cursor:pointer;padding:8px;border:1px solid #e2e8f0;border-radius:10px;display:flex;gap:8px;align-items:center}.prod:active{background:#dcfce7}
+@media print{header,nav,.noprint,.banner{display:none}body{background:#fff}.card{box-shadow:none}}
+</style></head><body><div id="app"></div>
+<script>
+const F=n=>new Intl.NumberFormat('fr-FR').format(Math.round(n||0)).replace(/\u202f|\u00a0/g,' ')+' FCFA';
+const D=t=>new Date(t).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TOKEN=localStorage.token||'',ME=null,CART=[],MSG='';
+const $=s=>document.querySelector(s);
+async function api(m,p,b){let r;try{r=await fetch('/api'+p,{method:m,headers:{'Content-Type':'application/json',...(TOKEN?{Authorization:'Bearer '+TOKEN}:{})},body:b?JSON.stringify(b):undefined})}catch(e){const x=new Error('Pas de connexion Internet');x.offline=true;throw x}
+  const j=await r.json().catch(()=>({}));if(r.status===401&&TOKEN&&!p.startsWith('/log')){logoutLocal();}if(!r.ok){const e=new Error(j.error||'Erreur');e.status=r.status;throw e}return j}
+function logoutLocal(){TOKEN='';delete localStorage.token;ME=null;location.hash='#/login';render()}
+const view=h=>{$('#view').innerHTML=h};
+const flash=(m,e)=>{MSG=`<div class="${e?'err':'ok'}">${esc(m)}</div>`;const el=$('#msg');if(el)el.innerHTML=MSG};
+const form=id=>Object.fromEntries(new FormData($(id)));
+// ---- file d'attente hors ligne (ventes) ----
+const Q=()=>JSON.parse(localStorage.queue||'[]');
+async function sync(){const q=Q();if(!q.length||!TOKEN)return;const rest=[];let done=0;
+  for(const s of q){try{await api('POST','/sales',s);done++}catch(e){if(e.offline){rest.push(s);}else if(e.status===409||e.status===402||e.status===400){s.error=e.message;rest.push(s)}else rest.push(s)}}
+  localStorage.queue=JSON.stringify(rest);if(done)flash(done+' vente(s) synchronisée(s)');banner()}
+function banner(){const b=$('#bn');if(!b)return;const q=Q().length,off=!navigator.onLine;b.className='banner off';b.style.display=(off||q)?'block':'none';b.textContent=(off?'Mode hors connexion. ':'')+(q?q+' vente(s) en attente de synchronisation.':'')}
+addEventListener('online',()=>{sync();banner()});addEventListener('offline',banner);
+// ---- routeur ----
+const NAV=[['dash','Accueil'],['caisse','Caisse'],['produits','Produits'],['clients','Clients'],['depenses','Dépenses'],['rapports','Rapports'],['abo','Abonnement'],['aide','Assistance']];
+async function render(){const h=location.hash.slice(2).split('/'),pg=h[0]||'dash';const app=$('#app');
+  if(!TOKEN){return auth(pg,h)}
+  if(!ME){try{ME=await api('GET','/me')}catch(e){return auth('login',[])}}
+  const nav=[...NAV,...(ME.role==='admin'?[['admin','Admin']]:[])];
+  app.innerHTML=`<header><b>GESTIO <span>PRO</span></b><span>${esc(ME.name)} <button class="sm sec" onclick="out()">Quitter</button></span></header>
+  <nav>${nav.map(([k,l])=>`<a href="#/${k}" class="${pg===k?'on':''}">${l}</a>`).join('')}</nav><div id="bn" class="banner"></div>${subBanner()}<main><div id="msg">${MSG}</div><div id="view">Chargement…</div></main>`;MSG='';banner();
+  try{await (PAGES[pg]||PAGES.dash)()}catch(e){view(`<div class="err">${esc(e.message)}</div>`)}}
+function subBanner(){const s=ME.subscription;if(ME.role==='admin')return'';if(!s)return'<div class="banner off">Abonnement expiré : consultation seule. <a href="#/abo">Renouveler</a></div>';
+  const d=Math.ceil((s.end-Date.now())/864e5);return d<=3?`<div class="banner">Votre abonnement expire dans ${d} jour(s). <a href="#/abo">Renouveler</a></div>`:''}
+async function out(){try{await api('POST','/logout')}catch{}logoutLocal()}
+function auth(pg,h){if(!['login','register','forgot','reset'].includes(pg))pg='login';const t={login:'Connexion',register:'Créer mon compte',forgot:'Mot de passe oublié',reset:'Nouveau mot de passe'}[pg]||'Connexion';
+  const f={login:`<input name=email type=email placeholder="E-mail" required><input name=password type=password placeholder="Mot de passe" required><button>Se connecter</button><p><a href="#/register">Créer un compte (7 jours gratuits)</a> · <a href="#/forgot">Mot de passe oublié</a></p>`,
+  register:`<input name=name placeholder="Nom complet" required><input name=phone type=tel placeholder="Téléphone" required><input name=email type=email placeholder="E-mail" required><input name=password type=password minlength=8 placeholder="Mot de passe (8 caractères min.)" required><button>Commencer l'essai gratuit</button><p><a href="#/login">J'ai déjà un compte</a></p>`,
+  forgot:`<input name=email type=email placeholder="Votre e-mail" required><button>Envoyer le lien</button><p><a href="#/login">Retour</a></p>`,
+  reset:`<input name=password type=password minlength=8 placeholder="Nouveau mot de passe" required><button>Enregistrer</button>`}[pg]||'';
+  $('#app').innerHTML=`<div class="auth"><h1 style="color:var(--b)">GESTIO <span style="color:var(--g)">PRO</span></h1><div class="card"><h3>${t}</h3><div id="msg">${MSG}</div><form id="af">${f||''}</form></div></div>`;MSG='';
+  $('#af').onsubmit=async e=>{e.preventDefault();const b=form('#af');try{
+    if(pg==='register'||pg==='login'||!f){const r=await api('POST','/'+(pg==='register'?'register':'login'),b);TOKEN=r.token;localStorage.token=TOKEN;ME=null;location.hash='#/dash';render()}
+    else if(pg==='forgot'){const r=await api('POST','/forgot',b);flash(r.message)}
+    else if(pg==='reset'){await api('POST','/reset',{id:h[1],token:h[2],password:b.password});MSG='<div class="ok">Mot de passe modifié. Connectez-vous.</div>';location.hash='#/login'}
+  }catch(err){flash(err.message,1)}}}
+addEventListener('hashchange',render);
+const PAGES={};
+// ---- Tableau de bord ----
+const cmp=(a,b)=>{if(!b)return a?'▲ nouveau':'—';const p=Math.round((a-b)/b*100);return (p>=0?'▲ +':'▼ ')+p+'% vs période préc.'};
+PAGES.dash=async()=>{const d=await api('GET','/dashboard');const mx=Math.max(1,...d.days.map(x=>x.revenue));
+  const k=(l,v,s)=>`<div class="kpi"><small>${l}</small><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+  view(`<h2>Tableau de bord</h2><div class="grid">${k("Chiffre d'affaires du jour",F(d.today.revenue),cmp(d.today.revenue,d.yesterday.revenue).replace('période préc.','hier'))}${k('Dépenses du jour',F(d.today.expenses))}${k('Bénéfice estimé',F(d.today.profit))}${k('Ventes du jour',d.today.sales)}${k('Valeur du stock',F(d.stockValue))}${k('Crédits clients',F(d.debts))}</div>
+  <div class="card" style="margin-top:12px"><b>Chiffre d'affaires – 14 derniers jours</b><svg viewBox="0 0 280 90" style="width:100%">${d.days.map((x,i)=>{const h=x.revenue/mx*70;return `<rect x="${i*20+3}" y="${75-h}" width="14" height="${h}" rx="2" fill="#16a34a"><title>${x.date}: ${F(x.revenue)}</title></rect><text x="${i*20+10}" y="88" font-size="6" text-anchor="middle" fill="#64748b">${x.date.slice(8)}</text>`}).join('')}</svg></div>
+  <div class="card"><b>Comparaison des périodes</b><div class="tw"><table><tr><th></th><th>CA</th><th>Dépenses</th><th>Bénéfice</th><th>Évolution CA</th></tr>
+  ${[['7 derniers jours',d.week,d.prevWeek],['30 derniers jours',d.month,d.prevMonth]].map(([l,a,b])=>`<tr><td>${l}</td><td>${F(a.revenue)}</td><td>${F(a.expenses)}</td><td>${F(a.profit)}</td><td>${cmp(a.revenue,b.revenue)}</td></tr>`).join('')}</table></div></div>
+  <div class="grid"><div class="card"><b>Stock faible</b>${d.lowStock.length?d.lowStock.map(p=>`<div>${esc(p.name)} <span class="tag w">${p.qty} restant(s)</span></div>`).join(''):'<p>Aucune alerte.</p>'}</div>
+  <div class="card"><b>Produits les plus vendus (30 j)</b>${d.top.length?d.top.map(p=>`<div>${esc(p.name)} <span class="tag">${p.qty}</span></div>`).join(''):'<p>Aucune vente enregistrée.</p>'}</div></div>`)};
+// ---- Produits ----
+const resize=f=>new Promise(r=>{if(!f)return r('');const i=new Image;i.onload=()=>{const c=document.createElement('canvas'),s=Math.min(1,160/Math.max(i.width,i.height));c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.6))};i.src=URL.createObjectURL(f)});
+PAGES.produits=async()=>{const ps=await api('GET','/products');localStorage.pcache=JSON.stringify(ps);
+  view(`<h2>Produits</h2><div class="card"><form id="pf"><div class="row"><input name=name placeholder="Nom *" required><input name=category placeholder="Catégorie"><input name=ref placeholder="Référence"></div><textarea name=description placeholder="Description" rows=1></textarea>
+  <div class="row"><input name=buy type=number min=0 placeholder="Prix d'achat" required><input name=price type=number min=0 placeholder="Prix de vente" required><input name=qty type=number min=0 placeholder="Quantité" required><input name=min_qty type=number min=0 placeholder="Seuil d'alerte" value=5></div>
+  <input type=file id=ph accept="image/*"><button>Ajouter le produit</button></form></div>
+  <div class="card tw"><table><tr><th></th><th>Produit</th><th>Achat</th><th>Vente</th><th>Stock</th><th></th></tr>${ps.map(p=>`<tr><td>${p.photo?`<img class=pimg src="${p.photo}">`:'<div class=pimg></div>'}</td><td>${esc(p.name)}<br><small>${esc(p.category)} ${esc(p.ref)}</small></td><td>${F(p.buy)}</td><td>${F(p.price)}</td><td><span class="tag ${p.qty<=p.min_qty?'w':''}">${p.qty}</span></td><td><button class="sm sec" onclick="editP(${p.id})">Modifier</button> <button class="sm red" onclick="delP(${p.id})">Suppr.</button></td></tr>`).join('')||'<tr><td colspan=6>Aucun produit. Ajoutez le premier ci-dessus.</td></tr>'}</table></div>
+  <div class="card tw"><b>Historique des mouvements de stock</b><div id="mv"></div></div>`);
+  window._ps=ps;api('GET','/stock-moves').then(m=>$('#mv').innerHTML='<table>'+m.map(x=>`<tr><td>${D(x.created)}</td><td>${esc(x.name)}</td><td>${x.delta>0?'+':''}${x.delta}</td><td>${esc(x.reason)}</td></tr>`).join('')+'</table>');
+  $('#pf').onsubmit=async e=>{e.preventDefault();const b=form('#pf');b.photo=await resize($('#ph').files[0]);try{await api('POST','/products',b);flash('Produit ajouté');PAGES.produits()}catch(x){flash(x.message,1)}}};
+async function editP(id){const p=_ps.find(x=>x.id===id);const n=prompt('Nom',p.name);if(n===null)return;const buy=prompt("Prix d'achat",p.buy),pr=prompt('Prix de vente',p.price),q=prompt('Quantité en stock',p.qty);
+  try{await api('PUT','/products/'+id,{name:n,buy,price:pr,qty:q});flash('Produit modifié');PAGES.produits()}catch(x){flash(x.message,1)}}
+async function delP(id){if(!confirm('Supprimer ce produit ?'))return;try{await api('DELETE','/products/'+id);PAGES.produits()}catch(x){flash(x.message,1)}}
+// ---- Caisse ----
+PAGES.caisse=async()=>{let ps,cs=[];try{ps=await api('GET','/products');localStorage.pcache=JSON.stringify(ps);cs=await api('GET','/customers');localStorage.ccache=JSON.stringify(cs)}catch(e){ps=JSON.parse(localStorage.pcache||'[]');cs=JSON.parse(localStorage.ccache||'[]')}
+  window._ps=ps;const draw=()=>{const sub=CART.reduce((a,l)=>a+l.price*l.qty,0);
+    view(`<h2>Caisse</h2><div class="pos"><div class="card"><input id=sr placeholder="Rechercher un produit…" oninput="filt()"><div id=pl style="display:grid;gap:6px;max-height:60vh;overflow:auto"></div></div>
+    <div class="card"><b>Panier</b>${CART.map((l,i)=>`<div class="row"><span style="flex:2">${esc(l.name)}<br><small>${F(l.price)}</small></span><input type=number min=1 value=${l.qty} onchange="CART[${i}].qty=Math.max(1,+this.value);draw2()" style="max-width:70px"><button class="sm red" onclick="CART.splice(${i},1);draw2()">✕</button></div>`).join('')||'<p>Touchez un produit pour l\'ajouter.</p>'}
+    <div class="row"><input id=disc type=number min=0 placeholder="Réduction (FCFA)" onchange="tot()"><select id=meth><option>Espèces</option><option>Mixx by Yas</option><option>Flooz</option><option>Autre</option></select></div>
+    <select id=cust onchange="tot()"><option value="">Client de passage</option>${cs.map(c=>`<option value=${c.id}>${esc(c.name)}</option>`).join('')}</select>
+    <div class="row"><label style="flex:2"><input type=checkbox id=cred onchange="tot()" style="width:auto"> Vente à crédit</label><input id=paid type=number min=0 placeholder="Acompte versé" style="display:none"></div>
+    <h3 id=tt>Total : ${F(sub)}</h3><button onclick="pay()" ${CART.length?'':'disabled'} style="width:100%">Valider la vente</button></div></div>`);filt();window.draw2=draw;window.tot=()=>{const d=Math.min(+$('#disc').value||0,sub);$('#tt').textContent='Total : '+F(sub-d);$('#paid').style.display=$('#cred').checked?'block':'none'}};
+  window.filt=()=>{const s=($('#sr')?.value||'').toLowerCase();$('#pl').innerHTML=ps.filter(p=>p.name.toLowerCase().includes(s)||(p.ref||'').toLowerCase().includes(s)).map(p=>`<div class="prod" onclick="addC(${p.id})">${p.photo?`<img class=pimg src="${p.photo}">`:''}<span style="flex:1">${esc(p.name)}<br><small>${F(p.price)}</small></span><span class="tag ${p.qty<=p.min_qty?'w':''}">${p.qty}</span></div>`).join('')};
+  window.addC=id=>{const p=ps.find(x=>x.id===id),l=CART.find(x=>x.id===id);if(l)l.qty++;else CART.push({id,name:p.name,price:p.price,qty:1});draw()};draw();
+  window.pay=async()=>{const cred=$('#cred').checked,d=+$('#disc').value||0,total=CART.reduce((a,l)=>a+l.price*l.qty,0)-d;
+    const sale={client_ref:crypto.randomUUID(),items:CART.map(l=>({product_id:l.id,qty:l.qty})),discount:d,method:$('#meth').value,customer_id:$('#cust').value||null,paid:cred?(+$('#paid').value||0):total};
+    const rc={items:CART.map(l=>({...l})),discount:d,total,method:sale.method,date:Date.now(),paid:sale.paid,customer:$('#cust').selectedOptions[0].text};
+    try{const r=await api('POST','/sales',sale);rc.id=r.id}catch(e){if(!e.offline)return flash(e.message,1);localStorage.queue=JSON.stringify([...Q(),sale]);rc.id='hors ligne';banner()}
+    CART=[];receipt(rc)}};
+function receipt(r){const lines=r.items.map(l=>`${l.name} x${l.qty} = ${F(l.price*l.qty)}`);
+  const txt=`*REÇU ${ME.name}*\n${D(r.date)} – N° ${r.id}\n${lines.join('\n')}\n${r.discount?'Réduction : '+F(r.discount)+'\n':''}*Total : ${F(r.total)}*\nPayé : ${F(r.paid)} (${r.method})${r.paid<r.total?'\nReste à payer : '+F(r.total-r.paid):''}\nMerci de votre confiance !`;
+  window._rt=txt;view(`<div class="card"><h2>Vente enregistrée ✔</h2><pre style="white-space:pre-wrap;font:inherit">${esc(txt.replace(/\*/g,''))}</pre><div class="row noprint"><button onclick="print()">Imprimer</button><button class="sec" onclick="open('https://wa.me/?text='+encodeURIComponent(_rt))">Partager par WhatsApp</button><button class="sec" onclick="PAGES.caisse()">Nouvelle vente</button></div></div>`)}
+// ---- Clients & dettes ----
+PAGES.clients=async()=>{const cs=await api('GET','/debts');window._cs=cs;
+  view(`<h2>Clients et dettes</h2><div class="card"><form id=cf class="row"><input name=name placeholder="Nom du client" required><input name=phone type=tel placeholder="Téléphone"><button>Ajouter</button></form></div>
+  <div class="card tw"><table><tr><th>Client</th><th>Téléphone</th><th>Dû</th><th></th></tr>${cs.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td><span class="tag ${c.due>0?'w':''}">${F(c.due)}</span></td><td><button class="sm sec" onclick="hist(${c.id})">Historique</button> ${c.due>0?`<button class="sm" onclick="repay(${c.id})">Remboursement</button> <button class="sm sec" onclick="remind(${c.id})">Rappel WhatsApp</button>`:''}</td></tr>`).join('')||'<tr><td colspan=4>Aucun client.</td></tr>'}</table></div><div id=hh></div>`);
+  $('#cf').onsubmit=async e=>{e.preventDefault();try{await api('POST','/customers',form('#cf'));PAGES.clients()}catch(x){flash(x.message,1)}}};
+async function repay(id){const c=_cs.find(x=>x.id===id),a=prompt(`Montant remboursé (dû : ${F(c.due)})`);if(!a)return;const m=prompt('Moyen de paiement (Espèces, Mixx by Yas, Flooz…)','Espèces');
+  try{await api('POST',`/customers/${id}/payments`,{amount:a,method:m});flash('Remboursement enregistré');PAGES.clients()}catch(x){flash(x.message,1)}}
+function remind(id){const c=_cs.find(x=>x.id===id);const t=`Bonjour ${c.name}, petit rappel de ${ME.name} : il vous reste ${F(c.due)} à régler. Merci !`;const ph=(c.phone||'').replace(/\D/g,'');open(`https://wa.me/${ph}?text=${encodeURIComponent(t)}`)}
+async function hist(id){const h=await api('GET',`/customers/${id}/history`);$('#hh').innerHTML=`<div class="card tw"><b>Historique – ${esc(h.customer.name)}</b><table>${h.sales.map(s=>`<tr><td>${D(s.created)}</td><td>Achat</td><td>${F(s.total)}</td><td>payé ${F(s.paid)}</td></tr>`).join('')}${h.payments.map(p=>`<tr><td>${D(p.created)}</td><td>Remboursement (${esc(p.method)})</td><td>${F(p.amount)}</td><td></td></tr>`).join('')}</table></div>`}
+// ---- Dépenses ----
+PAGES.depenses=async()=>{const es=await api('GET','/expenses');const cats=[...new Set(es.map(e=>e.category))],by={};es.forEach(e=>by[e.category]=(by[e.category]||0)+e.amount);
+  view(`<h2>Dépenses</h2><div class="card"><form id=ef><div class="row"><input name=category list=cl placeholder="Catégorie (loyer, transport…)" required><datalist id=cl>${cats.map(c=>`<option>${esc(c)}`).join('')}</datalist><input name=amount type=number min=1 placeholder="Montant" required><input name=date type=date value="${new Date().toISOString().slice(0,10)}" required></div><input name=description placeholder="Description"><button>Enregistrer</button></form></div>
+  <div class="card"><b>Par catégorie</b>${Object.entries(by).map(([k,v])=>`<div>${esc(k)} : <b>${F(v)}</b></div>`).join('')||'<p>—</p>'}</div>
+  <div class="card tw"><table>${es.map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.category)}</td><td>${esc(e.description)}</td><td>${F(e.amount)}</td><td><button class="sm red" onclick="api('DELETE','/expenses/${e.id}').then(PAGES.depenses)">✕</button></td></tr>`).join('')}</table></div>`);
+  $('#ef').onsubmit=async e=>{e.preventDefault();try{await api('POST','/expenses',form('#ef'));PAGES.depenses()}catch(x){flash(x.message,1)}}};
+// ---- Rapports ----
+PAGES.rapports=async()=>{const t=new Date().toISOString().slice(0,10);view(`<h2>Rapports</h2><div class="card noprint"><div class="row"><select id=pr onchange="per()"><option value=0>Journalier</option><option value=6>Hebdomadaire (7 j)</option><option value=29>Mensuel (30 j)</option></select><input type=date id=fr><input type=date id=to value="${t}"><button onclick="rep()">Afficher</button></div></div><div id=rp></div>`);window.per=()=>{const d=new Date(Date.now()-$('#pr').value*864e5);$('#fr').value=d.toISOString().slice(0,10)};per();rep()};
+async function rep(){const r=await api('GET',`/reports?from=${$('#fr').value}&to=${$('#to').value}`);const ca=r.sales.reduce((a,s)=>a+s.total,0),m=r.sales.reduce((a,s)=>a+s.total-s.cost,0),dep=r.expenses.reduce((a,e)=>a+e.amount,0);window._rep=r;
+  $('#rp').innerHTML=`<div class="card"><h3>GESTIO PRO – ${esc(ME.name)}<br><small>Du ${$('#fr').value} au ${$('#to').value}</small></h3><div class="grid"><div class="kpi"><small>Chiffre d'affaires</small><b>${F(ca)}</b></div><div class="kpi"><small>Dépenses</small><b>${F(dep)}</b></div><div class="kpi"><small>Bénéfice estimé</small><b>${F(m-dep)}</b></div><div class="kpi"><small>Ventes</small><b>${r.sales.length}</b></div></div>
+  <h4>Produits les plus vendus</h4>${r.top.map(p=>`<div>${esc(p.name)} – ${p.qty} vendu(s) – ${F(p.revenue)}</div>`).join('')||'—'}<div class="row noprint" style="margin-top:10px"><button onclick="print()">Exporter en PDF</button><button class="sec" onclick="csv()">Exporter en CSV</button></div></div>`}
+function csv(){const r=_rep,rows=[['Type','Date','Libellé','Montant']];r.sales.forEach(s=>rows.push(['Vente',D(s.created),s.method,s.total]));r.expenses.forEach(e=>rows.push(['Dépense',e.date,e.category+' '+e.description,e.amount]));
+  const b=new Blob(['\ufeff'+rows.map(x=>x.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n')],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='rapport-gestio.csv';a.click()}
+// ---- Abonnement / aide ----
+PAGES.abo=async()=>{const s=await api('GET','/subscription');ME=await api('GET','/me');const plans=Array.isArray(ME.plans)?ME.plans:[];
+  view(`<h2>Abonnement</h2><div class="card">${s.current?`Formule actuelle : <b>${esc(s.current.plan)}</b> – valable jusqu'au <b>${new Date(s.current.end).toLocaleDateString('fr-FR')}</b>`:'<span class="tag w">Aucun abonnement actif</span>'}</div>
+  <div class="grid">${plans.length?plans.map(p=>`<div class="card"><h3>${esc(p.name)}</h3><b style="font-size:20px">${F(p.price)}</b>/mois<br><br><button onclick="sub('${p.code}')">Souscrire</button></div>`).join(''):'<p style="color:var(--m)">Aucune formule disponible actuellement.</p>'}</div>
+  <div class="card"><small>Le paiement s'effectue via le prestataire SasPay. Après avoir cliqué sur Souscrire, vous serez redirigé vers une page de paiement sécurisée. Une fois le paiement confirmé, votre abonnement est activé automatiquement. Le retour du navigateur n'est pas une preuve de paiement : seule la notification SasPay fait foi.</small></div>
+  <div class="card tw"><b>Historique des paiements</b><table>${s.payments.map(p=>`<tr><td>${D(p.created)}</td><td>${esc(p.plan)}</td><td>${F(p.amount)}</td><td>${esc(p.method)} ${esc(p.reference)}</td><td><span class="tag ${p.status==='validé'?'':'o'}">${p.status}${p.status==='en_attente_saspay'?' (en attente SasPay)':''}</span>${p.status==='en_attente_saspay'?' <button class="sm" onclick="verifySasPay(\''+(p.saspay_transaction_id||p.saspay_session_id||'')+'\')">Vérifier</button>':''}</td></tr>`).join('')}</table><b>Historique des abonnements</b><table>${s.history.map(h=>`<tr><td>${esc(h.plan)}</td><td>${new Date(h.start).toLocaleDateString('fr-FR')} → ${new Date(h.end).toLocaleDateString('fr-FR')}</td><td>${esc(h.status)}</td></tr>`).join('')}</table></div>`)};
+async function sub(plan){const r=await api('POST','/subscription/request',{plan});if(r.checkoutUrl){location.href=r.checkoutUrl}else{flash(r.message||'Impossible de démarrer le paiement',1)}}
+async function verifySasPay(txId){const r=await api('POST','/api/sas-pay/confirm/'+encodeURIComponent(txId));flash(r.status==='validé'?'Paiement SasPay confirmé — abonnement activé.':(r.status==='rejeté'?'Paiement SasPay rejeté.':r.message||'Paiement SasPay non encore confirmé.'),r.status==='validé'?0:1);PAGES.abo()}
+PAGES.aide=async()=>{view(`<h2>Assistance</h2><div class="card"><form id=sf><input name=subject placeholder="Sujet"><textarea name=message rows=4 placeholder="Décrivez votre problème" required></textarea><button>Envoyer</button></form></div>`);
+  $('#sf').onsubmit=async e=>{e.preventDefault();try{await api('POST','/support',form('#sf'));flash('Message envoyé. Nous vous répondrons rapidement.');PAGES.aide()}catch(x){flash(x.message,1)}}};
+// ---- Admin ----
+PAGES.admin=async()=>{const a=await api('GET','/admin/overview');const st=a.stats;
+  view(`<h2>Espace administrateur</h2><div class="grid"><div class="kpi"><small>Commerçants</small><b>${st.merchants}</b></div><div class="kpi"><small>Abonnements actifs</small><b>${st.active}</b></div><div class="kpi"><small>Ventes totales</small><b>${st.sales}</b></div></div>
+  <div class="card tw"><b>Paiements d'abonnement</b><table>${a.payments.map(p=>`<tr><td>${D(p.created)}</td><td>${esc(p.name)}</td><td>${esc(p.plan)} ${F(p.amount)}</td><td>${esc(p.method)} ${esc(p.reference)}</td><td>${p.status==='en_attente'?`<button class="sm" onclick="pp(${p.id},1)">Valider</button> <button class="sm red" onclick="pp(${p.id},0)">Rejeter</button>`:p.status}</td></tr>`).join('')}</table></div>
+  <div class="card tw"><b>Utilisateurs</b><table>${a.users.map(u=>`<tr><td>#${u.id} ${esc(u.name)}<br><small>${esc(u.phone)} · ${esc(u.email)}</small></td><td><small>${esc(u.sub||'aucun')}</small></td><td><button class="sm" onclick="ext(${u.id})">Activer/Prolonger</button> <button class="sm red" onclick="susp(${u.id})">Suspendre</button></td></tr>`).join('')}</table></div>
+  <div class="card tw"><b>Formules</b><table>${a.plans.map(p=>`<tr><td>${esc(p.name)}</td><td>${F(p.price)}</td><td><button class="sm sec" onclick="pl('${p.code}',${p.price})">Modifier le prix</button></td></tr>`).join('')}</table></div>
+  <div class="card tw"><b>Demandes d'assistance</b>${a.support.map(t=>`<p><b>${esc(t.name)}</b> – ${esc(t.subject)} <span class="tag o">${t.status}</span><br>${esc(t.message)} ${t.status==='ouvert'?`<button class="sm" onclick="api('POST','/admin/support/${t.id}').then(PAGES.admin)">Marquer résolu</button>`:''}</p>`).join('')||'—'}</div>`)};
+const ad=(p,b)=>api('POST',p,b).then(PAGES.admin).catch(x=>flash(x.message,1));
+const pp=(id,approve)=>ad('/admin/payments/'+id,{approve}),susp=id=>confirm('Suspendre cet abonnement ?')&&ad('/admin/suspend',{user_id:id});
+const ext=id=>{const days=prompt('Nombre de jours à ajouter','30'),plan=prompt('Formule (starter, business, premium)','business');days&&ad('/admin/subscriptions',{user_id:id,days,plan})};
+const pl=(c,p)=>{const v=prompt('Nouveau prix (FCFA)',p);v&&api('PUT','/admin/plans/'+c,{price:v}).then(PAGES.admin)};
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js');
+render();sync();
+</script></body></html>
