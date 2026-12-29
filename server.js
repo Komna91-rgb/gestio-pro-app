@@ -291,7 +291,7 @@ R('POST','/api/sas-pay/confirm/:transaction_id','user',async({params,user})=>{
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
 const send=(res,s,o)=>{res.writeHead(s,{'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Cache-Control':'no-store'});res.end(JSON.stringify(o))};
 const server=http.createServer(async(req,res)=>{
-  try{const url=new URL(req.url,'http://x');console.log('[WEBHOOK DEBUG] Requête entrante :', req.method, url.pathname);console.error('[WEBHOOK DEBUG] Exception non traitée:', e.message);
+  try{const url=new URL(req.url,'http://x');console.log('[WEBHOOK DEBUG] Requête entrante :', req.method, url.pathname);
     if(!url.pathname.startsWith('/api/')){const pub=path.join(__dirname,'public');let f=path.join(pub,url.pathname==='/'?'index.html':path.normalize(url.pathname).replace(/^(\.\.[\/\\])+/,''));
       if(!f.startsWith(pub)||!fs.existsSync(f)||fs.statSync(f).isDirectory())f=path.join(pub,'index.html');
       res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream','X-Content-Type-Options':'nosniff'});return res.end(fs.readFileSync(f))}
@@ -302,12 +302,13 @@ const server=http.createServer(async(req,res)=>{
       if(!s)bad('Session expirée, veuillez vous reconnecter',401);ctx.user=await q1('SELECT * FROM users WHERE id=?',s.user_id);ctx.token=token;
       if(!ctx.user)bad('Session expirée, veuillez vous reconnecter',401);
       if(r.o==='admin'&&ctx.user.role!=='admin')bad('Accès refusé',403);
-      if(r.o==='write'&&ctx.user.role!=='admin'&&!await activeSub(ctx.user.id))bad('Abonnement expiré : renouvelez pour continuer à enregistrer des données.',402)}
+      if(r.o==='write'&&ctx.user.role!=='admin'&&!activeSub(ctx.user.id))bad('Abonnement expiré : renouvelez pour continuer à enregistrer des données.',402)}
     const result = await r.h(ctx);
     if (url.pathname === '/api/sas-pay/webhook') console.log(`[WEBHOOK DEBUG] Traitement réussi pour ${url.pathname}, statut 200`);
     send(res, 200, result);
   }
   catch(e){
+    const url=req.url?new URL(req.url,'http://x'):{pathname:''};
     if (url.pathname === '/api/sas-pay/webhook') {
       const status = e instanceof HttpErr ? e.status : 500;
       console.log(`[WEBHOOK DEBUG] Traitement échoué pour ${url.pathname}, statut ${status}, erreur: ${e.constructor.name}`);
