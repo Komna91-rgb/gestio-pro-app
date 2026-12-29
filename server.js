@@ -295,7 +295,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream','X-Content-Type-Options':'nosniff'});return res.end(fs.readFileSync(f))}
     let raw='';for await(const c of req){raw+=c;if(raw.length>3e6)bad('Requête trop volumineuse',413)}
     const body=raw?JSON.parse(raw):{};const r=routes.find(r=>r.m===req.method&&r.re.test(url.pathname));if(!r)bad('Route inconnue',404);
-    const ctx={body,raw,params:r.re.exec(url.pathname).groups||{},query:Object.fromEntries(url.searchParams),ip:req.headers['x-forwarded-for']?.split(',')[0].trim()||req.socket.remoteAddress};
+    const ctx={body,raw,headers:req.headers,params:r.re.exec(url.pathname).groups||{},query:Object.fromEntries(url.searchParams),ip:req.headers['x-forwarded-for']?.split(',')[0].trim()||req.socket.remoteAddress};
     if(r.o!=='pub'){const token=(req.headers.authorization||'').replace('Bearer ','');const s=token&&await q1('SELECT * FROM sessions WHERE token=? AND exp>?',token,now());
       if(!s)bad('Session expirée, veuillez vous reconnecter',401);ctx.user=await q1('SELECT * FROM users WHERE id=?',s.user_id);ctx.token=token;
       if(!ctx.user)bad('Session expirée, veuillez vous reconnecter',401);
