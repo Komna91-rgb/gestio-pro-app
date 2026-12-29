@@ -218,6 +218,7 @@ R('PUT','/api/admin/plans/:code','admin',async({params,body})=>{await run('UPDAT
 R('POST','/api/admin/support/:id','admin',async({params})=>{await run("UPDATE support SET status='résolu' WHERE id=?",int(params.id));return {ok:1}});
 // ---- SasPay Webhook ----
 R('POST','/api/sas-pay/webhook','pub',async({headers,raw})=>{
+  headers=headers||{};
   const timestamp=headers['x-webhook-timestamp'];
   const signature=headers['x-webhook-signature'];
   const event=headers['x-webhook-event'];
