@@ -221,11 +221,14 @@ R('POST','/api/sas-pay/webhook','pub',async({headers,raw})=>{
   const timestamp=headers['x-webhook-timestamp'];
   const signature=headers['x-webhook-signature'];
   const event=headers['x-webhook-event'];
+  const isTest=event==='webhook.test';
+  if(isTest&&!signature)return {ok:1,received:true,event};
   if(!signature||!timestamp||!event)bad('Headers manquants',400);
   const nowTs=Math.floor(Date.now()/1000);
   if(Math.abs(nowTs-parseInt(timestamp))>300)bad('Horodatage hors tolérance',400);
   const secret=process.env.SASPAY_WEBHOOK_SECRET||'';
   if(!verifySasPaySignature(raw,timestamp,signature,secret))bad('Signature invalide',401);
+  if(isTest)return {ok:1,received:true,event};
   if(event!=='transaction.success'&&event!=='transaction.failed')bad('Événement inconnu',400);
   const parsed=raw?JSON.parse(raw):{};
   const {id:txId,reference,amount,currency}=parsed.data||{};
