@@ -26,10 +26,10 @@ const now=()=>Date.now(), DAY=864e5;
 
 // ---- Intégration SasPay ----
 const SASPAY_API = 'https://api.saspay.me/api/v1';
-const SASPAY_CHECKOUT_URL = `${SASPAY_API}/checkout/sessions`;
+const SASPAY_CHECKOUT_URL = `${SASPAY_API}/checkout-sessions/`;
 const SASPAY_VERIFY_URL = (paymentId) => `${SASPAY_API}/payments/${paymentId}/verify/`;
 
-const createSasPayCheckout = async ({amount, currency, reference, plan, userId, successUrl, cancelUrl}) => {
+const createSasPayCheckout = async ({amount, currency, reference, plan, userId, successUrl, cancelUrl, customerEmail, customerName, customerPhone}) => {
   const response = await fetch(SASPAY_CHECKOUT_URL, {
     method: 'POST',
     headers: {
@@ -37,14 +37,14 @@ const createSasPayCheckout = async ({amount, currency, reference, plan, userId, 
       'Authorization': `Bearer ${process.env.SASPAY_SECRET_KEY}`
     },
     body: JSON.stringify({
-      amount,
+      amount: String(amount),
       currency,
-      reference,
-      plan,
-      user_id: userId,
-      metadata: { gestio_reference: reference, gestio_user_id: userId },
-      success_url: successUrl,
-      cancel_url: cancelUrl
+      description: `GESTIO PRO - ${plan}`,
+      ...(customerEmail ? { customer_email: customerEmail } : {}),
+      ...(customerName ? { customer_name: customerName } : {}),
+      ...(customerPhone ? { customer_phone: customerPhone } : {}),
+      metadata: { gestio_reference: reference, gestio_user_id: String(userId) },
+      return_url: successUrl
     })
   });
   if (!response.ok) throw new Error(`SasPay checkout creation failed: ${response.status}`);
@@ -194,7 +194,7 @@ R('POST','/api/subscription/request','user',async({user,body})=>{const p=await q
   const successUrl=`${process.env.PUBLIC_URL||'http://localhost:3000'}/#/abo?success=true&ref=${encodeURIComponent(reference)}`;
   const cancelUrl=`${process.env.PUBLIC_URL||'http://localhost:3000'}/#/abo?cancelled=true&ref=${encodeURIComponent(reference)}`;
   let checkout;
-  try{checkout=await createSasPayCheckout({amount:p.price,currency:'XOF',reference,plan:p.code,userId:user.id,successUrl,cancelUrl})}catch(e){bad(e.message,502)}
+  try{checkout=await createSasPayCheckout({amount:p.price,currency:'XOF',reference,plan:p.code,userId:user.id,successUrl,cancelUrl,customerEmail:user.email,customerName:user.name,customerPhone:user.phone})}catch(e){bad(e.message,502)}
   await run('INSERT INTO sub_payments(user_id,plan,amount,method,reference,status,saspay_session_id,created) VALUES(?,?,?,?,?,?,?,?)',user.id,p.code,p.price,'SasPay',reference,'en_attente_saspay',checkout.session_id||checkout.id,now());
   return {ok:1,checkoutUrl:checkout.checkout_url||checkout.url,reference,paymentReference:reference}});
 R('POST','/api/support','user',async({user,body})=>{if(!str(body.message))bad('Message requis');await run('INSERT INTO support(user_id,subject,message,created) VALUES(?,?,?,?)',user.id,str(body.subject,150),str(body.message,2000),now());return {ok:1}});
@@ -236,26 +236,26 @@ R('POST','/api/sas-pay/webhook','pub',async({headers,raw})=>{
   const {id:txId,reference,amount,currency}=parsed.data||{};
   const numericAmount=parseInt(amount);
   if(!reference||!txId)bad('Données transaction manquantes',400);
-  const payment=await q1('SELECT * FROM sub_payments WHERE reference=? AND status=?',[reference,'en_attente_saspay']);
+  const payment=await q1('SELECT * FROM sub_payments WHERE reference=? AND status=?',reference,'en_attente_saspay');
   if(!payment)bad('Paiement introuvable ou déjà traité',404);
   if(payment.amount!==numericAmount||currency!=='XOF')bad('Montant ou devise non conforme',400);
   if(processedPayments.has(`${payment.user_id}:${reference}`))return {ok:1,alreadyProcessed:true};
   const newStatus=(event==='transaction.success')?'validé':'rejeté';
   const result=await tx(async t=>{
-    const existing=await t.q1('SELECT * FROM sub_payments WHERE reference=? FOR UPDATE',[reference]);
+    const existing=await t.q1('SELECT * FROM sub_payments WHERE reference=? FOR UPDATE',reference);
     if(!existing)bad('Paiement disparu',500);
     if(existing.status==='validé')return {ok:1,alreadyActivated:true};
     if(existing.status==='rejeté')return {ok:1,alreadyRejected:true};
-    await t.run('UPDATE sub_payments SET status=?,processed_at=?,saspay_transaction_id=? WHERE reference=?',[newStatus,now(),txId,reference]);
+    await t.run('UPDATE sub_payments SET status=?,processed_at=?,saspay_transaction_id=? WHERE reference=?',newStatus,now(),txId,reference);
     if(newStatus==='validé'){
-      const cur=await t.q1('SELECT * FROM subscriptions WHERE user_id=? AND status=\'actif\' AND "end">? ORDER BY "end" DESC LIMIT 1',[payment.user_id,now()]);
+      const cur=await t.q1('SELECT * FROM subscriptions WHERE user_id=? AND status=\'actif\' AND "end">? ORDER BY "end" DESC LIMIT 1',payment.user_id,now());
       if(cur){
         const newEnd=cur.end+30*DAY;
-        await t.run('UPDATE subscriptions SET "end"=? WHERE id=?',[newEnd,cur.id]);
-        await t.run('UPDATE sub_payments SET note=? WHERE id=?',[`Paiement SasPay renouvelé #${reference} — prolongé jusqu\'à ${new Date(newEnd).toLocaleDateString('fr-FR')}`,existing.id]);
+        await t.run('UPDATE subscriptions SET "end"=? WHERE id=?',newEnd,cur.id);
+        await t.run('UPDATE sub_payments SET note=? WHERE id=?',`Paiement SasPay renouvelé #${reference} — prolongé jusqu\'à ${new Date(newEnd).toLocaleDateString('fr-FR')}`,existing.id);
       }else{
         const startDate=now();const endDate=startDate+30*DAY;
-        await t.run('INSERT INTO subscriptions(user_id,plan,status,start,"end",note,created) VALUES(?,?,?,?,?,?,?)',[payment.user_id,payment.plan,'actif',startDate,endDate,`Paiement SasPay #${txId}`,now()]);
+        await t.run('INSERT INTO subscriptions(user_id,plan,status,start,"end",note,created) VALUES(?,?,?,?,?,?,?)',payment.user_id,payment.plan,'actif',startDate,endDate,`Paiement SasPay #${txId}`,now());
       }
     }
     processedPayments.add(`${payment.user_id}:${reference}`);
@@ -276,14 +276,14 @@ R('POST','/api/sas-pay/confirm/:transaction_id','user',async({params,user})=>{
   if(!sasPayData)bad('Échec vérification directe',502);
   const status=(sasPayData.status||'').toLowerCase()==='validé'||(sasPayData.status||'').toLowerCase()==='success'?'validé':'rejeté';
   return tx(async t=>{
-    const existing=await t.q1('SELECT * FROM sub_payments WHERE (saspay_session_id=? OR saspay_transaction_id=?) AND user_id=? FOR UPDATE',[params.transaction_id,params.transaction_id,user.id]);
+    const existing=await t.q1('SELECT * FROM sub_payments WHERE (saspay_session_id=? OR saspay_transaction_id=?) AND user_id=? FOR UPDATE',params.transaction_id,params.transaction_id,user.id);
     if(existing.status!=='en_attente_saspay')return {ok:1,alreadyProcessed:true,status:existing.status};
-    await t.run('UPDATE sub_payments SET status=?,processed_at=? WHERE id=?',[status,now(),existing.id]);
+    await t.run('UPDATE sub_payments SET status=?,processed_at=? WHERE id=?',status,now(),existing.id);
     let cur;
     if(status==='validé'){
-      cur=await t.q1('SELECT * FROM subscriptions WHERE user_id=? AND status=\'actif\' AND "end">? ORDER BY "end" DESC LIMIT 1',[user.id,now()]);
-      if(cur){await t.run('UPDATE subscriptions SET "end"=? WHERE id=?',[cur.end+30*DAY,cur.id]);}
-      else await t.run('INSERT INTO subscriptions(user_id,plan,status,start,"end",note,created) VALUES(?,?,?,?,?,?,?)',[user.id,payment.plan,'actif',now(),now()+30*DAY,`Paiement SasPay #${params.transaction_id}`,now()]);
+      cur=await t.q1('SELECT * FROM subscriptions WHERE user_id=? AND status=\'actif\' AND "end">? ORDER BY "end" DESC LIMIT 1',user.id,now());
+      if(cur){await t.run('UPDATE subscriptions SET "end"=? WHERE id=?',cur.end+30*DAY,cur.id);}
+      else await t.run('INSERT INTO subscriptions(user_id,plan,status,start,"end",note,created) VALUES(?,?,?,?,?,?,?)',user.id,payment.plan,'actif',now(),now()+30*DAY,`Paiement SasPay #${params.transaction_id}`,now());
     }
     return {ok:1,status,subscriptionRenewed:Boolean(cur)}});
 });
@@ -291,7 +291,7 @@ R('POST','/api/sas-pay/confirm/:transaction_id','user',async({params,user})=>{
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'};
 const send=(res,s,o)=>{res.writeHead(s,{'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Cache-Control':'no-store'});res.end(JSON.stringify(o))};
 const server=http.createServer(async(req,res)=>{
-  try{const url=new URL(req.url,'http://x');
+  try{const url=new URL(req.url,'http://x');console.log('[WEBHOOK DEBUG] Requête entrante :', req.method, url.pathname);
     if(!url.pathname.startsWith('/api/')){const pub=path.join(__dirname,'public');let f=path.join(pub,url.pathname==='/'?'index.html':path.normalize(url.pathname).replace(/^(\.\.[\/\\])+/,''));
       if(!f.startsWith(pub)||!fs.existsSync(f)||fs.statSync(f).isDirectory())f=path.join(pub,'index.html');
       res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream','X-Content-Type-Options':'nosniff'});return res.end(fs.readFileSync(f))}
