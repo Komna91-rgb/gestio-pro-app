@@ -231,7 +231,7 @@ R('POST','/api/sas-pay/webhook','pub',async({headers,raw})=>{
   const secret=process.env.SASPAY_WEBHOOK_SECRET||'';
   if(!verifySasPaySignature(raw,timestamp,signature,secret))bad('Signature invalide',401);
   if(isTest)return {ok:1,received:true,event};
-  if(event!=='transaction.success'&&event!=='transaction.failed')bad('Événement inconnu',400);
+  if(event!=='transaction.success'&&event!=='transaction.failed'){console.log('[WEBHOOK DEBUG] Événement inconnu reçu :', event);bad('Événement inconnu',400);}
   const parsed=raw?JSON.parse(raw):{};
   const {id:txId,reference,amount,currency}=parsed.data||{};
   const numericAmount=parseInt(amount);
