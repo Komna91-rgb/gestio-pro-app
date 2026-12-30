@@ -223,7 +223,7 @@ R('POST','/api/sas-pay/webhook','pub',async({headers,raw})=>{
   const timestamp=headers['x-webhook-timestamp'];
   const signature=headers['x-webhook-signature'];
   const event=headers['x-webhook-event'];
-  const isTest=event==='webhook.test';
+  const isTest=event==='webhook.test'||event==='webhook.ping';
   if(isTest&&!signature)return {ok:1,received:true,event};
   if(!signature||!timestamp||!event)bad('Headers manquants',400);
   const nowTs=Math.floor(Date.now()/1000);
