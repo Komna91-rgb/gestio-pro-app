@@ -312,6 +312,7 @@ const server=http.createServer(async(req,res)=>{
     if (url.pathname === '/api/sas-pay/webhook') {
       const status = e instanceof HttpErr ? e.status : 500;
       console.log(`[WEBHOOK DEBUG] Traitement échoué pour ${url.pathname}, statut ${status}, erreur: ${e.constructor.name}`);
+      console.log('[WEBHOOK DEBUG] Motif détaillé :', e.message || String(e));
     }
     if(e instanceof HttpErr)send(res,e.status,{error:e.message});else if(e instanceof SyntaxError)send(res,400,{error:'JSON invalide'});else{console.error(e);send(res,500,{error:'Erreur interne du serveur'})}}
 });
